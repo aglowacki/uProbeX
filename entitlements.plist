@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Enables App Sandbox -->
+    <key>com.apple.security.app-sandbox</key>
+    <true/>
+    <!-- Enables reading/writing files explicitly chosen by the user.
+         Container-folder access is granted automatically and needs no key. -->
+    <key>com.apple.security.files.user-selected.read-write</key>
+    <true/>
+    <!-- Outbound ZeroMQ sockets: NetStreamWorker (SUB), BlueskyComm (REQ) -->
+    <key>com.apple.security.network.client</key>
+    <true/>
+    <!-- Required to reopen "Open Recent Workspace" entries across launches.
+         NOTE: Preferences must store security-scoped bookmark data rather
+         than plain path strings for this to take effect. -->
+    <key>com.apple.security.files.bookmarks.app-scope</key>
+    <true/>
+</dict>
+</plist>
+

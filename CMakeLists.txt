@@ -414,16 +414,23 @@ IF (MSVC)
 
 ELSEIF (UNIX)
   IF (${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
-    set_target_properties(uProbeX PROPERTIES MACOSX_BUNDLE TRUE)
-    set(MACOSX_BUNDLE_ICON_FILE mu512.icns)
     set(app_icon_macos "${CMAKE_CURRENT_SOURCE_DIR}/resources/mu512.icns")
     set_source_files_properties(${app_icon_macos} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
+    # The .icns must be a source of the target, otherwise MACOSX_PACKAGE_LOCATION
+    # is never consulted and nothing is copied into Contents/Resources.
+    target_sources(uProbeX PRIVATE ${app_icon_macos})
+    set_target_properties(uProbeX PROPERTIES
+      MACOSX_BUNDLE TRUE
+      # Must be set as a target property here. The MACOSX_BUNDLE_ICON_FILE
+      # *variable* only seeds this property at add_executable() time (line 348),
+      # so setting the variable this far down the file has no effect.
+      MACOSX_BUNDLE_ICON_FILE mu512.icns)
     #qt_add_executable(${PROJECT_NAME} MACOSX_BUNDLE ../src/main.cpp ${app_icon_macos})
     #add_macos_entitlements( ${target_name}
     #ENTITLEMENTS com.apple.security.cs.allow-jit=true com.apple.security.cs.allow-unsigned-executable-memory=true)
-    #code_sign_macos(${target_name}
+    #code_sign_macos(uProbeX
     #IDENTITY "Mac Developer: Arthur Glowacki (X8A4DQ24YL)"
-    #ENTITLEMENTS ${CMAKE_CURRENT_BINARY_DIR}/entitlements.plist # Path to the generated plist file
+    #ENTITLEMENTS ${CMAKE_CURRENT_SOURCE_DIR}/entitlements.plist # Checked-in plist, not generated
     #)
     set_target_properties(uProbeX PROPERTIES 
       XCODE_EMBED_FRAMEWORKS ${Qt6Core_LIBRARIES}
