@@ -1,0 +1,93 @@
+name: CMake Linux
+
+on: [push]
+
+env:
+  # Customize the CMake build type here (Release, Debug, RelWithDebInfo, etc.)
+  BUILD_TYPE: Release
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: 'recursive'
+        repository: 'aglowacki/XRF-Maps'
+        path: 'XRF-Maps'
+    - name: Install Linux Deps
+      run: |
+        sudo apt-get update
+        sudo apt-get install libdbus-1-dev libxi-dev libxtst-dev bzip2 mingw-w64 libgtk-3-dev libglib2.0-dev libharfbuzz-dev libx11-dev libgles2-mesa-dev linux-libc-dev libxft-dev libxext-dev libicu-dev autoconf autoconf-archive automake libtool libltdl-dev libtirpc-dev
+    - uses: actions/setup-python@v4
+      with:
+        python-version: '3.10'
+    - name: Install qtbase qtcharts
+      run: |
+        python -m pip install aqtinstall
+        python -m aqt install-qt --outputdir ${{github.workspace}}/Qt linux desktop 6.10.3 linux_gcc_64 --archives qtcharts qtbase icu qtimageformats
+        python -m aqt install-qt --outputdir ${{github.workspace}}/Qt linux desktop 6.10.3 linux_gcc_64 -m qtcharts
+    - name: Gen vcpkg
+      working-directory: ${{github.workspace}}/XRF-Maps/vcpkg
+      run: ./bootstrap-vcpkg.sh
+    - name: Restore cached vcpkg
+      id: cache-vcpkg-restore
+      uses: actions/cache/restore@v3
+      with:
+        path: ${{github.workspace}}/XRF-Maps/vcpkg/installed
+        key: ${{ runner.os }}-vcpkg
+    - name: Run vcpkg
+      if: ${{ steps.cache-vcpkg-restore.outputs.cache-hit != 'true' }}
+      working-directory: ${{github.workspace}}/XRF-Maps/vcpkg
+      run: ./vcpkg install hdf5 netcdf-c yaml-cpp zeromq cppzmq jsoncpp opencv tiff nlopt
+    - name: Save vcpkg cache
+      id: cache-vcpkg-save
+      uses: actions/cache/save@v3
+      with:
+        path: ${{github.workspace}}/XRF-Maps/vcpkg/installed
+        key: ${{ runner.os }}-vcpkg
+    - name: Create XRF Build Environment
+      # Some projects don't allow in-source building, so create a separate build directory
+      # We'll use this as our working directory for all subsequent commands
+      run: cmake -E make_directory ${{github.workspace}}/XRF-Maps/build
+    - name: Configure XRF-Maps CMake
+      shell: bash
+      working-directory: ${{github.workspace}}/XRF-Maps/build
+      run: cmake $GITHUB_WORKSPACE/XRF-Maps -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DCMAKE_TOOLCHAIN_FILE=../vcpkg/scripts/buildsystems/vcpkg.cmake -DQt6_DIR="${{github.workspace}}/Qt/6.10.3/gcc_64/lib/cmake/Qt6" -DBUILD_WITH_ZMQ=ON -DBUILD_WITH_QT=ON -DBUILD_WITH_TIRPC=ON
+    - name: Build XRF-Maps
+      working-directory: ${{github.workspace}}/XRF-Maps/build
+      shell: bash
+      # Execute the build.  You can specify a specific target with "--target <NAME>"
+      run: cmake --build . --config $BUILD_TYPE
+    - name: Create Build Environment
+      # Some projects don't allow in-source building, so create a separate build directory
+      # We'll use this as our working directory for all subsequent commands
+      run: cmake -E make_directory ${{github.workspace}}/build
+    - name: Configure CMake
+      shell: bash
+      working-directory: ${{github.workspace}}/build
+      run: cmake $GITHUB_WORKSPACE -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DCMAKE_TOOLCHAIN_FILE=./XRF-Maps/vcpkg/scripts/buildsystems/vcpkg.cmake -DQt6_DIR="${{github.workspace}}/Qt/6.10.3/gcc_64/lib/cmake/Qt6" -DXRF_Maps_DIR=${{github.workspace}}/XRF-Maps/build -DBUILD_WITH_TIRPC=ON
+    - name: Build
+      working-directory: ${{github.workspace}}/build
+      shell: bash
+      # Execute the build.  You can specify a specific target with "--target <NAME>"
+      run: cmake --build . --config $BUILD_TYPE
+    - name: Cp Ref to Install
+      working-directory: ${{github.workspace}}
+      shell: bash
+      # cp ../XRF-Maps/bin install/bin
+      run: |
+        mkdir install
+        mkdir install/plugins
+        rsync -RavzP reference install
+        rsync -RavzP bin install
+        rsync -RavzP ${{github.workspace}}/Qt/6.10.3/gcc_64/plugins/platforms install/plugins
+        ls -lh
+        ls -lh ../
+        cd install
+        echo '{"branchName":"${{ github.ref }}","commitHash":"${{ github.sha }}"}' >> version.json
+    #- uses: actions/upload-artifact@v4
+    #  with:
+    #    name: uProbeX_ubuntu-latest_x86_64
+    #    path: ${{github.workspace}}/install/

@@ -1,4 +1,5 @@
-[![Actions Status](https://github.com/aglowacki/uProbeX/workflows/CMake/badge.svg)](https://github.com/aglowacki/uProbeX/actions)
+[![Linux](https://github.com/aglowacki/uProbeX/actions/workflows/cmake-linux.yml/badge.svg)](https://github.com/aglowacki/uProbeX/actions/workflows/cmake-linux.yml)
+[![macOS](https://github.com/aglowacki/uProbeX/actions/workflows/cmake-macos.yml/badge.svg)](https://github.com/aglowacki/uProbeX/actions/workflows/cmake-macos.yml)
 [![Build Status](https://dev.azure.com/aglow/uProbeX/_apis/build/status/aglowacki.uProbeX?branchName=master)](https://dev.azure.com/aglow/uProbeX/_build/latest?definitionId=2&branchName=master)
 
 # uProbeX
