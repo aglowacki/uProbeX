@@ -11,9 +11,26 @@
 #include <QWidget>
 #include <QGridLayout>
 #include <QPushButton>
+#include <QString>
+#include <map>
 #include <unordered_map>
 
 enum class Element_Class { Hydrogen, Alkaline_Metal, Alkaline_Earth_Metal, Transition_metals, Post_Transition_Metals, Metalloids, Reactive_nonmetals, Noble_gases, Lanthanides, Actinides, Unknown_properties };
+
+/// Human readable name for each Element_Class, for display in tables and info panels.
+inline const std::map<Element_Class, QString> Element_Class_Name = {
+    {Element_Class::Hydrogen, "Hydrogen"},
+    {Element_Class::Alkaline_Metal, "Alkali metal"},
+    {Element_Class::Alkaline_Earth_Metal, "Alkaline earth metal"},
+    {Element_Class::Transition_metals, "Transition metal"},
+    {Element_Class::Post_Transition_Metals, "Post-transition metal"},
+    {Element_Class::Metalloids, "Metalloid"},
+    {Element_Class::Reactive_nonmetals, "Reactive nonmetal"},
+    {Element_Class::Noble_gases, "Noble gas"},
+    {Element_Class::Lanthanides, "Lanthanide"},
+    {Element_Class::Actinides, "Actinide"},
+    {Element_Class::Unknown_properties, "Unknown properties"},
+};
 
 class PeriodicTableWidget : public QWidget
 {
@@ -39,7 +56,9 @@ private:
 
     QGridLayout* _layout;
 
-    const std::unordered_map<QString, enum Element_Class> Element_Class_Map = {
+public:
+
+    inline static const std::unordered_map<QString, enum Element_Class> Element_Class_Map = {
         {"H", Element_Class::Hydrogen},
         {"He", Element_Class::Noble_gases},
          {"Li", Element_Class::Alkaline_Metal},
