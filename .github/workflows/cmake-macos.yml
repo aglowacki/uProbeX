@@ -11,7 +11,14 @@ jobs:
     runs-on: macos-latest
 
     steps:
-    - uses: actions/checkout@v4
+    # uProbeX's CMakeLists.txt resolves pybind11 and the XRF-Maps build tree through
+    # "${PROJECT_SOURCE_DIR}/../XRF-Maps", so the two checkouts have to be siblings.
+    - name: Checkout uProbeX
+      uses: actions/checkout@v4
+      with:
+        path: 'uProbeX'
+    - name: Checkout XRF-Maps
+      uses: actions/checkout@v4
       with:
         submodules: 'recursive'
         repository: 'aglowacki/XRF-Maps'
@@ -43,35 +50,28 @@ jobs:
         path: ${{github.workspace}}/XRF-Maps/vcpkg/installed
         key: ${{ runner.os }}-vcpkg
     - name: Create XRF Build Environment
-      # Some projects don't allow in-source building, so create a separate build directory
-      # We'll use this as our working directory for all subsequent commands
       run: cmake -E make_directory ${{github.workspace}}/XRF-Maps/build
     - name: Configure XRF-Maps CMake
       shell: bash
       working-directory: ${{github.workspace}}/XRF-Maps/build
-      run: cmake $GITHUB_WORKSPACE/XRF-Maps -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DCMAKE_TOOLCHAIN_FILE=../vcpkg/scripts/buildsystems/vcpkg.cmake -DQt6_DIR="${{github.workspace}}/Qt/6.10.3/macos/lib/cmake/Qt6" -DBUILD_WITH_ZMQ=ON -DBUILD_WITH_QT=ON
+      run: cmake ${{github.workspace}}/XRF-Maps -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DCMAKE_TOOLCHAIN_FILE=${{github.workspace}}/XRF-Maps/vcpkg/scripts/buildsystems/vcpkg.cmake -DQt6_DIR="${{github.workspace}}/Qt/6.10.3/macos/lib/cmake/Qt6" -DBUILD_WITH_ZMQ=ON -DBUILD_WITH_QT=ON
     - name: Build XRF-Maps
       working-directory: ${{github.workspace}}/XRF-Maps/build
       shell: bash
-      # Execute the build.  You can specify a specific target with "--target <NAME>"
       run: cmake --build . --config $BUILD_TYPE
     - name: Create Build Environment
-      # Some projects don't allow in-source building, so create a separate build directory
-      # We'll use this as our working directory for all subsequent commands
-      run: cmake -E make_directory ${{github.workspace}}/build
+      run: cmake -E make_directory ${{github.workspace}}/uProbeX/build
     - name: Configure CMake
       shell: bash
-      working-directory: ${{github.workspace}}/build
-      run: cmake $GITHUB_WORKSPACE -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DCMAKE_TOOLCHAIN_FILE=./XRF-Maps/vcpkg/scripts/buildsystems/vcpkg.cmake -DQt6_DIR="${{github.workspace}}/Qt/6.10.3/macos/lib/cmake/Qt6" -DXRF_Maps_DIR=${{github.workspace}}/XRF-Maps/build
+      working-directory: ${{github.workspace}}/uProbeX/build
+      run: cmake ${{github.workspace}}/uProbeX -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DCMAKE_TOOLCHAIN_FILE=${{github.workspace}}/XRF-Maps/vcpkg/scripts/buildsystems/vcpkg.cmake -DQt6_DIR="${{github.workspace}}/Qt/6.10.3/macos/lib/cmake/Qt6" -DXRF_Maps_DIR=${{github.workspace}}/XRF-Maps/build
     - name: Build
-      working-directory: ${{github.workspace}}/build
+      working-directory: ${{github.workspace}}/uProbeX/build
       shell: bash
-      # Execute the build.  You can specify a specific target with "--target <NAME>"
       run: cmake --build . --config $BUILD_TYPE
     - name: Cp Ref to Install
-      working-directory: ${{github.workspace}}
+      working-directory: ${{github.workspace}}/uProbeX
       shell: bash
-      # cp ../XRF-Maps/bin install/bin
       run: |
         mkdir install
         mkdir install/plugins
@@ -85,4 +85,4 @@ jobs:
     #- uses: actions/upload-artifact@v4
     #  with:
     #    name: uProbeX_macos-latest_x86_64
-    #    path: ${{github.workspace}}/install/
+    #    path: ${{github.workspace}}/uProbeX/install/
