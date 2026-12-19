@@ -195,19 +195,51 @@ IF(XRF_Maps_DIR AND EXISTS "${XRF_Maps_DIR}/CMakeCache.txt")
       message(STATUS "Inheriting BUILD_WITH_XRAYLIB=ON from XRF-Maps build settings (${XRF_Maps_DIR}/CMakeCache.txt)")
     ENDIF()
   endforeach()
+
+  # Whether libxrf_io/libxrf_fit are static archives or shared libraries decides
+  # which of their PRIVATE dependencies uProbeX has to supply for itself. Named
+  # XRF_MAPS_BUILD_STATIC rather than BUILD_STATIC so it cannot be mistaken for an
+  # option controlling how uProbeX itself is built.
+  foreach(_line ${_xrf_cache_lines})
+    IF("${_line}" MATCHES "^BUILD_STATIC:BOOL=(ON|TRUE|1)$")
+      set(XRF_MAPS_BUILD_STATIC ON)
+      message(STATUS "Inheriting BUILD_STATIC=ON from XRF-Maps build settings (${XRF_Maps_DIR}/CMakeCache.txt)")
+    ENDIF()
+  endforeach()
 ENDIF()
 
 IF (BUILD_WITH_XRAYLIB)
   add_definitions(-D_BUILD_WITH_XRAYLIB)
-  # BuildXraylib.cmake leaves libxrl in the XRF-Maps build root, next to the exported
-  # config. A shared libxrf_fit has xraylib resolved inside it already, so this link is
-  # only load bearing for a static XRF-Maps -- warn rather than fail a configure that
-  # would have worked, and let the linker name the missing symbols if it does not.
-  find_library(XRAYLIB_LIBRARY NAMES xrl PATHS "${XRF_Maps_DIR}" NO_DEFAULT_PATH)
-  IF (XRAYLIB_LIBRARY)
-    message(STATUS "Found xraylib: ${XRAYLIB_LIBRARY}")
+
+  # XRF-Maps does not consume an installed xraylib: its cmake/BuildXraylib.cmake
+  # compiles the src/support/xraylib submodule itself, into a static archive named
+  # after that target -- libxraylib_static.a in the XRF-Maps build root. There is no
+  # libxrl anywhere in the tree; that name belongs to upstream xraylib's own
+  # autotools/meson build, which XRF-Maps deliberately does not use.
+  #
+  # The archive is linked PRIVATE into libxrf_fit, so what uProbeX has to do depends
+  # on how XRF-Maps was built:
+  #
+  #   shared libxrf_fit (BUILD_STATIC=OFF, the default) -- every xraylib symbol is
+  #       already resolved inside the dylib/so. Linking the archive again here would
+  #       only add a second copy of the data tables, so this does nothing.
+  #   static libxrf_fit -- PRIVATE dependencies of a static library are not carried
+  #       in the archive, so the final executable has to name xraylib itself.
+  #
+  # Either way no xraylib header is needed to compile: element_info_xraylib.h exposes
+  # only XRF-Maps' own wrappers, and uProbeX calls no xraylib function directly.
+  IF (XRF_MAPS_BUILD_STATIC)
+    find_library(XRAYLIB_LIBRARY
+                 NAMES xraylib_static xrl xraylib
+                 HINTS "${XRF_Maps_DIR}" "${XRF_Maps_DIR}/lib"
+                 PATH_SUFFIXES Release Debug)
+    IF (XRAYLIB_LIBRARY)
+      message(STATUS "Found xraylib: ${XRAYLIB_LIBRARY}")
+    ELSE()
+      message(WARNING "XRF-Maps was built static with BUILD_WITH_XRAYLIB=ON, but no xraylib archive (libxraylib_static) was found under ${XRF_Maps_DIR}. The link will fail on xraylib symbols -- build XRF-Maps first, or pass -DXRAYLIB_LIBRARY=/path/to/libxraylib_static.a")
+    ENDIF()
   ELSE()
-    message(WARNING "XRF-Maps reports BUILD_WITH_XRAYLIB=ON but libxrl was not found in ${XRF_Maps_DIR}. Build XRF-Maps first if this link fails on xraylib symbols.")
+    message(STATUS "xraylib: already contained in the shared libxrf_fit, no separate link needed")
   ENDIF()
 ENDIF()
 
@@ -419,20 +451,98 @@ ELSEIF (UNIX)
     # The .icns must be a source of the target, otherwise MACOSX_PACKAGE_LOCATION
     # is never consulted and nothing is copied into Contents/Resources.
     target_sources(uProbeX PRIVATE ${app_icon_macos})
+    # Version for the Info.plist, taken from the most recent tag (v2.4 -> 2.4).
+    # CFBundleShortVersionString has to be a dotted number, so GIT_COMMIT_TAG is
+    # not reusable here: it is empty on any commit that is not itself tagged.
+    IF (NOT UPROBEX_BUNDLE_VERSION)
+      execute_process(
+        COMMAND git describe --tags --abbrev=0
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        OUTPUT_VARIABLE UPROBEX_BUNDLE_VERSION
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET)
+      string(REGEX REPLACE "^v" "" UPROBEX_BUNDLE_VERSION "${UPROBEX_BUNDLE_VERSION}")
+      string(REGEX MATCH "^[0-9]+(\\.[0-9]+)*" UPROBEX_BUNDLE_VERSION "${UPROBEX_BUNDLE_VERSION}")
+      IF (NOT UPROBEX_BUNDLE_VERSION)
+        set(UPROBEX_BUNDLE_VERSION "0.0")
+      ENDIF()
+    ENDIF()
+
     set_target_properties(uProbeX PROPERTIES
       MACOSX_BUNDLE TRUE
       # Must be set as a target property here. The MACOSX_BUNDLE_ICON_FILE
       # *variable* only seeds this property at add_executable() time (line 348),
       # so setting the variable this far down the file has no effect.
-      MACOSX_BUNDLE_ICON_FILE mu512.icns)
-    #qt_add_executable(${PROJECT_NAME} MACOSX_BUNDLE ../src/main.cpp ${app_icon_macos})
-    #add_macos_entitlements( ${target_name}
-    #ENTITLEMENTS com.apple.security.cs.allow-jit=true com.apple.security.cs.allow-unsigned-executable-memory=true)
-    #code_sign_macos(uProbeX
-    #IDENTITY "Mac Developer: Arthur Glowacki (X8A4DQ24YL)"
-    #ENTITLEMENTS ${CMAKE_CURRENT_SOURCE_DIR}/entitlements.plist # Checked-in plist, not generated
-    #)
-    set_target_properties(uProbeX PROPERTIES 
+      MACOSX_BUNDLE_ICON_FILE mu512.icns
+      # A real bundle identifier is a prerequisite for signing with
+      # entitlements: the sandbox container, TCC grants and keychain items are
+      # all keyed off it, and CMake's default Info.plist leaves it empty.
+      MACOSX_BUNDLE_GUI_IDENTIFIER gov.anl.uProbeX
+      MACOSX_BUNDLE_BUNDLE_NAME uProbeX
+      MACOSX_BUNDLE_BUNDLE_VERSION ${UPROBEX_BUNDLE_VERSION}
+      MACOSX_BUNDLE_SHORT_VERSION_STRING ${UPROBEX_BUNDLE_VERSION})
+
+    # Data the app resolves relative to the bundle at run time: main.cpp strips
+    # "MacOS/uProbeX" off argv[0] and reads ./reference/, ColorMap.cpp reads
+    # applicationDirPath()/../colormaps. Copying them here means a plain
+    # `cmake --build` already produces a bundle that runs.
+    add_custom_command(TARGET uProbeX POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+              "${CMAKE_CURRENT_SOURCE_DIR}/reference"
+              "$<TARGET_BUNDLE_CONTENT_DIR:uProbeX>/reference"
+      COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+              "${CMAKE_CURRENT_SOURCE_DIR}/colormaps"
+              "$<TARGET_BUNDLE_CONTENT_DIR:uProbeX>/colormaps"
+      COMMENT "Copying reference/ and colormaps/ into uProbeX.app")
+
+    # CMake links straight into bin/uProbeX.app, the same bundle macdeployqt
+    # later fills in and codesign seals, so a plain `cmake --build` on top of a
+    # deployed bundle leaves a hybrid that cannot run:
+    #
+    #   - The fresh executable resolves Qt through its rpath into the Qt
+    #     installation, while Resources/qt.conf and PlugIns/ left over from
+    #     macdeployqt point at the copies in Contents/Frameworks. Both sets get
+    #     loaded, the cocoa plugin fails its check against the duplicate QtCore,
+    #     and the app dies with "no Qt platform plugin could be initialized".
+    #   - Contents/_CodeSignature still seals the *previous* executable, so the
+    #     bundle signature is invalid ("code has no resources but signature
+    #     indicates they must be present") and LaunchServices will not open the
+    #     app at all, however sound the binary is.
+    #
+    # Clearing the deployment on every link keeps the two states apart: a plain
+    # build leaves a dev bundle that runs against the Qt installation, and
+    # scripts/build_macos.sh re-creates every one of these paths from scratch.
+    add_custom_command(TARGET uProbeX POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E rm -rf
+              "$<TARGET_BUNDLE_CONTENT_DIR:uProbeX>/_CodeSignature"
+              "$<TARGET_BUNDLE_CONTENT_DIR:uProbeX>/Frameworks"
+              "$<TARGET_BUNDLE_CONTENT_DIR:uProbeX>/PlugIns"
+              "$<TARGET_BUNDLE_CONTENT_DIR:uProbeX>/Resources/qt.conf"
+      COMMENT "Clearing previous macdeployqt output from uProbeX.app")
+
+    # Entitlements. Attaching them is only possible at signing time, and the
+    # signature that ships is the one scripts/build_macos.sh applies after
+    # macdeployqt has finished rewriting the bundle -- anything signed before
+    # that gets invalidated. Set MACOS_CODESIGN_IDENTITY to also sign straight
+    # out of the build, which is what an Xcode/IDE run needs to exercise the
+    # sandbox without going through the deploy script.
+    set(MACOS_ENTITLEMENTS "${CMAKE_CURRENT_SOURCE_DIR}/entitlements.plist"
+        CACHE FILEPATH "Entitlements plist applied when signing the macOS bundle")
+    set(MACOS_CODESIGN_IDENTITY "" CACHE STRING
+        "codesign identity for a post-build signature; empty disables build-time signing")
+    IF (MACOS_CODESIGN_IDENTITY)
+      IF (NOT EXISTS "${MACOS_ENTITLEMENTS}")
+        message(FATAL_ERROR "MACOS_ENTITLEMENTS not found: ${MACOS_ENTITLEMENTS}")
+      ENDIF()
+      add_custom_command(TARGET uProbeX POST_BUILD
+        COMMAND codesign --force --timestamp --options runtime
+                --entitlements "${MACOS_ENTITLEMENTS}"
+                --sign "${MACOS_CODESIGN_IDENTITY}"
+                "$<TARGET_BUNDLE_DIR:uProbeX>"
+        COMMENT "Signing uProbeX.app with ${MACOS_ENTITLEMENTS}")
+    ENDIF()
+
+    set_target_properties(uProbeX PROPERTIES
       XCODE_EMBED_FRAMEWORKS ${Qt6Core_LIBRARIES}
       XCODE_EMBED_FRAMEWORKS ${Qt6Charts_LIBRARIES}
       XCODE_EMBED_FRAMEWORKS_CODE_SIGN_ON_COPY ON)
