@@ -511,6 +511,7 @@ void MapsWorkspaceModel::unload()
         _region_links_fileinfo_scratch.clear();
         _vlm_fileinfo_list.clear();
         _h5_fileinfo_list.clear();
+        _other_fileinfo_list.clear();
         _roi_fileinfo_list.clear();
         _region_links_fileinfo_list.clear();
     }
@@ -562,6 +563,37 @@ void MapsWorkspaceModel::_load_region_links(QString name, std::shared_ptr<MapsH5
 
 //---------------------------------------------------------------------------
 
+bool MapsWorkspaceModel::_resolve_fileinfo(const std::map<QString, QFileInfo>& scanned, const QString& name, QFileInfo& out)
+{
+    std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+
+    auto f_itr = scanned.find(name);
+    if (f_itr != scanned.end())
+    {
+        out = f_itr->second;
+        return true;
+    }
+
+    auto o_itr = _other_fileinfo_list.find(name);
+    if (o_itr != _other_fileinfo_list.end())
+    {
+        out = o_itr->second;
+        return true;
+    }
+
+    return false;
+}
+
+//---------------------------------------------------------------------------
+
+void MapsWorkspaceModel::add_other_file(const QString& key, const QFileInfo& fileinfo)
+{
+    std::lock_guard<std::mutex> lock(_fileinfo_mutex);
+    _other_fileinfo_list[key] = fileinfo;
+}
+
+//---------------------------------------------------------------------------
+
 std::shared_ptr<MapsH5Model> MapsWorkspaceModel::get_MapsH5_Model(QString name)
 {
     if(_h5_models.count(name) > 0)
@@ -571,16 +603,7 @@ std::shared_ptr<MapsH5Model> MapsWorkspaceModel::get_MapsH5_Model(QString name)
     // Resolve the name under the lock and release it before loading: this runs
     // on a pool thread while later directory scans may still be merging.
     QFileInfo fileInfo;
-    bool found = false;
-    {
-        std::lock_guard<std::mutex> lock(_fileinfo_mutex);
-        auto f_itr = _h5_fileinfo_list.find(name);
-        if (f_itr != _h5_fileinfo_list.end())
-        {
-            fileInfo = f_itr->second;
-            found = true;
-        }
-    }
+    const bool found = _resolve_fileinfo(_h5_fileinfo_list, name, fileInfo);
 
     if(found)
     {
@@ -610,7 +633,13 @@ std::shared_ptr<MapsH5Model> MapsWorkspaceModel::get_MapsH5_Model(QString name)
         //_roi_fileinfo_list.count()
         if(model->is_counts_loaded())
         {
-            _h5_models.insert( {fileInfo.fileName(), model} );
+            // Keyed by the name that was asked for, not by the bare file name.
+            // The sub directory scan and the "Other" branch both key by a
+            // relative path, and under the old key the cache lookup at the top
+            // of this function never hit, unload_H5_Model() never found the
+            // model, and get_loaded_h5_names() reported a name the file
+            // browser could not match to a row.
+            _h5_models.insert( {name, model} );
             return model;
         }
     }
@@ -639,16 +668,7 @@ std::shared_ptr<RAW_Model> MapsWorkspaceModel::get_RAW_Model(QString name)
     // _raw_fileinfo_list[name] was also a mutating operator[], inserting a
     // default entry on a miss while the GUI thread merged into the same map.
     QFileInfo fileInfo;
-    bool found = false;
-    {
-        std::lock_guard<std::mutex> lock(_fileinfo_mutex);
-        auto f_itr = _raw_fileinfo_list.find(name);
-        if (f_itr != _raw_fileinfo_list.end())
-        {
-            fileInfo = f_itr->second;
-            found = true;
-        }
-    }
+    const bool found = _resolve_fileinfo(_raw_fileinfo_list, name, fileInfo);
 
     if(found)
     {
@@ -671,7 +691,8 @@ std::shared_ptr<RAW_Model> MapsWorkspaceModel::get_RAW_Model(QString name)
 		}
         if(model->load(fileInfo.absolutePath(), fileInfo.fileName()))
         {
-            _raw_models.insert( {fileInfo.fileName(), model} );
+            // Keyed by the requested name; see get_MapsH5_Model().
+            _raw_models.insert( {name, model} );
             return model;
         }
     }
@@ -689,16 +710,7 @@ std::shared_ptr<VLM_Model> MapsWorkspaceModel::get_VLM_Model(QString name)
     }
     // Resolve under the lock; job 2 may still be merging into the list.
     QFileInfo fileInfo;
-    bool found = false;
-    {
-        std::lock_guard<std::mutex> lock(_fileinfo_mutex);
-        auto f_itr = _vlm_fileinfo_list.find(name);
-        if (f_itr != _vlm_fileinfo_list.end())
-        {
-            fileInfo = f_itr->second;
-            found = true;
-        }
-    }
+    const bool found = _resolve_fileinfo(_vlm_fileinfo_list, name, fileInfo);
 
     if(found)
     {
@@ -720,7 +732,8 @@ std::shared_ptr<VLM_Model> MapsWorkspaceModel::get_VLM_Model(QString name)
         {
             if (model->load(fileInfo.absoluteFilePath()))
             {
-                _vlm_models.insert({ fileInfo.fileName(), model });
+                // Keyed by the requested name; see get_MapsH5_Model().
+                _vlm_models.insert({ name, model });
                 return model;
             }
         }

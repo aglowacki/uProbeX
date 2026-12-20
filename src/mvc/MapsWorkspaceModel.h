@@ -25,6 +25,10 @@
 
 typedef std::function<bool(const QFileInfo fileInfo)> Check_Func_Def;
 
+// Which of the three model maps a name is opened into. It lives here rather
+// than in MapsWorkspaceFilesWidget because add_other_file() has to name one.
+enum class MODEL_TYPE { MAPS_H5, RAW, VLM };
+
 
 bool check_raw_mda(QFileInfo fileInfo);
 
@@ -76,6 +80,13 @@ public:
     std::shared_ptr<RAW_Model> get_RAW_Model(QString name);
 
     std::shared_ptr<VLM_Model> get_VLM_Model(QString name);
+
+    // Makes a file that none of the directory scans claimed resolvable by the
+    // get_*_Model() calls above, under a key of the caller's choosing. The file
+    // browser's "Other" branch uses it to open stray files by extension; the
+    // entry is kept apart from the scanned lists so get_*_file_list() - and the
+    // branches built from them - stay exactly what was scanned.
+    void add_other_file(const QString& key, const QFileInfo& fileinfo);
 
     void unload_H5_Model(QString name);
 
@@ -173,6 +184,11 @@ protected:
 
     void _roi_files_to_num();
 
+    // Looks name up in one of the scanned lists and then in the files
+    // add_other_file() registered. Takes _fileinfo_mutex, so the caller must
+    // not already hold it, and must release before loading the file.
+    bool _resolve_fileinfo(const std::map<QString, QFileInfo>& scanned, const QString& name, QFileInfo& out);
+
     void _load_region_links(QString name, std::shared_ptr<MapsH5Model> model);
 
     //bool _get_filesnames_in_directory(QString sub_dir_name, QList <QString> suffex, map<QString, QFileInfo> *fileinfo_list, Check_Func_Def chk_func);
@@ -215,6 +231,11 @@ private:
     std::map<QString, QFileInfo> _region_links_fileinfo_scratch;
 
     std::map<QString, QFileInfo> _vlm_fileinfo_list;
+
+    // Files outside the scanned directories that the user asked to open from
+    // the "Other" branch, keyed by their path relative to the workspace.
+    std::map<QString, QFileInfo> _other_fileinfo_list;
+
     std::map<QString, QFileInfo> _roi_fileinfo_list;
     std::map<QString, QFileInfo> _region_links_fileinfo_list;
 

@@ -23,13 +23,13 @@
 #include <future>
 #include "FitParamsTableModel.h"
 #include "mvc/ComboBoxDelegate.h"
-#include "mvc/FileTabWidget.h"
+#include "mvc/FileTreeWidget.h"
 #include "mvc/PerPixelFitWidget.h"
 #include "mvc/BatchRoiFitWidget.h"
 #include "mvc/ElementStatisticsWidget.h"
 #include <mvc/GenScanVlmWidget.h>
 
-enum class MODEL_TYPE { MAPS_H5, RAW, VLM };
+// MODEL_TYPE now lives in MapsWorkspaceModel.h, which this header includes.
 
 //---------------------------------------------------------------------------
 /**
@@ -91,15 +91,28 @@ public slots:
 
    void clearLists();
 
-   void onOpenModel(const QStringList& names_list, MODEL_TYPE mt);
+   // Every file of one batch is opened into the same model map and reports to
+   // the same branch of the tree, so the group travels with the type.
+   void onOpenModel(const QStringList& names_list, MODEL_TYPE mt, FILE_GROUP group);
 
-   void onCloseModel(const QStringList& names_list, MODEL_TYPE mt);
+   void onCloseModel(const QStringList& names_list, MODEL_TYPE mt, FILE_GROUP group);
 
    void closeAllModels(MODEL_TYPE mt);
 
-   void onCustomContext(const QString& context_label, const QStringList& file_list);
+   // The tree's load/unload, which carry a branch rather than a model type.
+   void onTreeLoadList(const QStringList& names_list, FILE_GROUP group);
 
-   void onCustomButton(const QString& context_label, const QStringList& file_list);
+   void onTreeUnloadList(const QStringList& names_list, FILE_GROUP group);
+
+   void onRefreshGroup(FILE_GROUP group);
+
+   // The workspace scans have all finished, so what is left over in the
+   // directory can be worked out and shown under "Other".
+   void onWorkspaceLoaded();
+
+   void onCustomContext(const QString& context_label, const QStringList& file_list, FILE_GROUP group);
+
+   void onCustomButton(const QString& context_label, const QStringList& file_list, FILE_GROUP group);
 
    void onPerPixelProcessList(const QStringList& file_list);
 
@@ -116,7 +129,7 @@ public slots:
    void onGenScanArea(const QStringList& file_list);
 
    void newScanArea(const QString& name);
-   
+
 protected:
 
    /**
@@ -140,20 +153,37 @@ protected:
 
    void _finishOpenBatch();
 
+   // A selection in the "Other" branch can cover several model types, and one
+   // batch is one type, so the leftovers wait here and _startPendingBatch()
+   // picks them up when the running batch drains.
+   void _startPendingBatch();
+
+   // Works out which model a file outside the scanned directories would open
+   // as. Containers that could be either analyzed or raw are opened and
+   // checked rather than guessed at from the suffix, so this does file IO and
+   // runs on a thread pool thread - hence static, it must not touch the widget.
+   static bool _classifyOtherFile(const QFileInfo& fileinfo, MODEL_TYPE& out_type);
+
+   // Hands the selected "Other" files to the pool to be classified. The
+   // batches start from _pollClassifyJob() once that comes back.
+   void _openOtherList(const QStringList& keys);
+
+   void _pollClassifyJob();
+
+   // Drops a classify job without using its result. Safe at any point: the
+   // job holds only its own copy of the file list.
+   void _abandonClassifyJob();
+
    // Blocks until any in flight open job has finished. The pool jobs hold the
    // MapsWorkspaceModel pointer, so neither this widget nor that model may be torn
    // down while one is still running.
    void _waitForOpenJob();
 
+   static FILE_GROUP _group_for_type(MODEL_TYPE mt);
+
 private:
 
-   QTabWidget *_tab_widget;
-
-   FileTabWidget* _h5_tab_widget;
-
-   FileTabWidget* _mda_tab_widget;
-
-   FileTabWidget* _vlm_tab_widget;
+   FileTreeWidget* _file_tree;
 
    QLabel* _lbl_workspace;
 
@@ -173,6 +203,34 @@ private:
    QString _open_current;
 
    MODEL_TYPE _open_type;
+
+   // The branch the running batch reports its load status to. It is not
+   // derivable from _open_type: an "Other" file opens as one of the three
+   // model types but its row lives under "Other".
+   FILE_GROUP _open_group;
+
+   struct OpenBatch
+   {
+      QStringList names;
+      MODEL_TYPE type;
+      FILE_GROUP group;
+   };
+
+   QList<OpenBatch> _pending_batches;
+
+   // Which map each "Other" file was opened into, so it can be closed again.
+   std::map<QString, MODEL_TYPE> _other_types;
+
+   struct OtherClassification
+   {
+      QString key;
+      MODEL_TYPE type;
+      bool ok;
+   };
+
+   std::future<std::vector<OtherClassification>> _classify_future;
+
+   QTimer _classify_poll_timer;
 
    // Non zero exactly while a batch is draining.
    int _open_total;

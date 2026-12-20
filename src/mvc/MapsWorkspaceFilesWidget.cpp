@@ -24,11 +24,14 @@ MapsWorkspaceFilesWidget::MapsWorkspaceFilesWidget(QWidget* parent) : QWidget(pa
 
 	_model = nullptr;
     _open_type = MODEL_TYPE::MAPS_H5;
+    _open_group = FILE_GROUP::ANALYZED;
     _open_total = 0;
     _open_done = 0;
     _open_cursor_set = false;
     _open_poll_timer.setInterval(100);
     connect(&_open_poll_timer, &QTimer::timeout, this, &MapsWorkspaceFilesWidget::_pollOpenJob);
+    _classify_poll_timer.setInterval(100);
+    connect(&_classify_poll_timer, &QTimer::timeout, this, &MapsWorkspaceFilesWidget::_pollClassifyJob);
     createLayout();
 
 }
@@ -42,68 +45,78 @@ MapsWorkspaceFilesWidget::~MapsWorkspaceFilesWidget()
 
 //---------------------------------------------------------------------------
 
+FILE_GROUP MapsWorkspaceFilesWidget::_group_for_type(MODEL_TYPE mt)
+{
+    switch (mt)
+    {
+    case MODEL_TYPE::RAW:
+        return FILE_GROUP::RAW;
+    case MODEL_TYPE::VLM:
+        return FILE_GROUP::VLM;
+    case MODEL_TYPE::MAPS_H5:
+    default:
+        break;
+    }
+    return FILE_GROUP::ANALYZED;
+}
+
+//---------------------------------------------------------------------------
+
 void MapsWorkspaceFilesWidget::createLayout()
 {
 
     //std::vector<std::string> bound_types {"Not Initialized", "Fixed", "Limited Low High", "Limited Low", "Limited High", "Fit"};
     _lbl_workspace = new QLabel();
-    _tab_widget = new QTabWidget();
 
-    _h5_tab_widget = new FileTabWidget();
-    QAction *h5avg_file = new QAction("All Avg files  | *.h5", this);
-    connect(h5avg_file, &QAction::triggered, [this](bool val){ _h5_tab_widget->filterTextChanged("*.h5"); });
-    QAction *h5det_file = new QAction("All Detector 0 | *.h50", this);
-    connect(h5det_file, &QAction::triggered, [this](bool val){ _h5_tab_widget->filterTextChanged("*.h50"); });
-    _h5_tab_widget->appendFilterHelpAction(h5avg_file);
-    _h5_tab_widget->appendFilterHelpAction(h5det_file);
+    _file_tree = new FileTreeWidget();
 
-    _h5_tab_widget->addCustomContext(STR_PROCESS_ANALYZED);
-    _h5_tab_widget->addCustomContext(STR_BATCH_ROI);
-    _h5_tab_widget->addCustomContext(STR_ELEMENT_STATS);
-    _h5_tab_widget->addCustomButtonRow(STR_PROCESS_ANALYZED, STR_BATCH_ROI);
-    // Analyzed data only: the statistics are computed from the element maps in
-    // img.dat, so the raw and light microscope tabs have nothing to offer here.
-    _h5_tab_widget->addCustomButtonRow(STR_ELEMENT_STATS);
-    // TODO: need to implement
-    //_h5_tab_widget->addCustomContext(STR_H5_EXPORT, "Export Images"); 
-
-    connect(_h5_tab_widget, &FileTabWidget::loadList, [this](const QStringList& sl) { this->onOpenModel(sl, MODEL_TYPE::MAPS_H5); });
-    connect(_h5_tab_widget, &FileTabWidget::unloadList, [this](const QStringList& sl) { this->onCloseModel(sl, MODEL_TYPE::MAPS_H5); });
-    connect(_h5_tab_widget, &FileTabWidget::customContext, this, &MapsWorkspaceFilesWidget::onCustomContext);
-    connect(_h5_tab_widget, &FileTabWidget::customButton, this, &MapsWorkspaceFilesWidget::onCustomButton);
-    connect(_h5_tab_widget, &FileTabWidget::selectNewRow, this, &MapsWorkspaceFilesWidget::onDatasetSelected);
-
-    _mda_tab_widget = new FileTabWidget();
-    connect(_mda_tab_widget, &FileTabWidget::loadList, [this](const QStringList& sl) { this->onOpenModel(sl, MODEL_TYPE::RAW); });
-    connect(_mda_tab_widget, &FileTabWidget::unloadList, [this](const QStringList& sl) { this->onCloseModel(sl, MODEL_TYPE::RAW); });
-    connect(_mda_tab_widget, &FileTabWidget::customContext, this, &MapsWorkspaceFilesWidget::onCustomContext);
-    connect(_mda_tab_widget, &FileTabWidget::customButton, this, &MapsWorkspaceFilesWidget::onCustomButton);
-    connect(_mda_tab_widget, &FileTabWidget::selectNewRow, this, &MapsWorkspaceFilesWidget::onDatasetSelected);
-    _mda_tab_widget->addCustomContext(STR_PROCESS);
-    _mda_tab_widget->addCustomContext(STR_BATCH_ROI);
-    _mda_tab_widget->addCustomButtonRow(STR_PROCESS, STR_BATCH_ROI);
-
-    _vlm_tab_widget = new FileTabWidget();
+    // The three tabs each had their own filter help menu; one tree, one menu.
+    QAction *h5avg_file = new QAction("Analyzed All Avg files  | *.h5", this);
+    connect(h5avg_file, &QAction::triggered, [this](bool val){ _file_tree->filterTextChanged("*.h5"); });
+    QAction *h5det_file = new QAction("Analyzed All Detector 0 | *.h50", this);
+    connect(h5det_file, &QAction::triggered, [this](bool val){ _file_tree->filterTextChanged("*.h50"); });
     QAction* sws_file = new QAction("SWS | *.sws", this);
-    connect(sws_file, &QAction::triggered, [this](bool val) { _vlm_tab_widget->filterTextChanged("*.sws"); });
+    connect(sws_file, &QAction::triggered, [this](bool val) { _file_tree->filterTextChanged("*.sws"); });
     QAction* tiff_file = new QAction("TIFF | *.tiff", this);
-    connect(tiff_file, &QAction::triggered, [this](bool val) { _vlm_tab_widget->filterTextChanged("*.tiff"); });
+    connect(tiff_file, &QAction::triggered, [this](bool val) { _file_tree->filterTextChanged("*.tiff"); });
     QAction* tif_file = new QAction("TIF | *.tif", this);
-    connect(tif_file, &QAction::triggered, [this](bool val) { _vlm_tab_widget->filterTextChanged("*.tif"); });
+    connect(tif_file, &QAction::triggered, [this](bool val) { _file_tree->filterTextChanged("*.tif"); });
     QAction* png_file = new QAction("PNG | *.png", this);
-    connect(png_file, &QAction::triggered, [this](bool val) { _vlm_tab_widget->filterTextChanged("*.png"); });
-    connect(_vlm_tab_widget, &FileTabWidget::loadList, [this](const QStringList& sl) { this->onOpenModel(sl, MODEL_TYPE::VLM); });
-    connect(_vlm_tab_widget, &FileTabWidget::unloadList, [this](const QStringList& sl) { this->onCloseModel(sl, MODEL_TYPE::VLM); });
-    connect(_vlm_tab_widget, &FileTabWidget::customContext, this, &MapsWorkspaceFilesWidget::onCustomContext);
-    connect(_vlm_tab_widget, &FileTabWidget::customButton, this, &MapsWorkspaceFilesWidget::onCustomButton);
-    connect(_vlm_tab_widget, &FileTabWidget::selectNewRow, this, &MapsWorkspaceFilesWidget::onDatasetSelected);
-    _vlm_tab_widget->appendFilterHelpAction(sws_file);
-    _vlm_tab_widget->appendFilterHelpAction(tiff_file);
-    _vlm_tab_widget->appendFilterHelpAction(tif_file);
-    _vlm_tab_widget->appendFilterHelpAction(png_file);
-    _vlm_tab_widget->addCustomContext(STR_GEN_SCAN_AREA);
-    _vlm_tab_widget->addCustomButtonRow(STR_GEN_SCAN_AREA);
+    connect(png_file, &QAction::triggered, [this](bool val) { _file_tree->filterTextChanged("*.png"); });
+    _file_tree->appendFilterHelpAction(h5avg_file);
+    _file_tree->appendFilterHelpAction(h5det_file);
+    _file_tree->appendFilterHelpAction(sws_file);
+    _file_tree->appendFilterHelpAction(tiff_file);
+    _file_tree->appendFilterHelpAction(tif_file);
+    _file_tree->appendFilterHelpAction(png_file);
 
+    _file_tree->addCustomContext(FILE_GROUP::ANALYZED, STR_PROCESS_ANALYZED);
+    _file_tree->addCustomContext(FILE_GROUP::ANALYZED, STR_BATCH_ROI);
+    _file_tree->addCustomContext(FILE_GROUP::ANALYZED, STR_ELEMENT_STATS);
+    _file_tree->addCustomButtonRow(FILE_GROUP::ANALYZED, STR_PROCESS_ANALYZED, STR_BATCH_ROI);
+    // Analyzed data only: the statistics are computed from the element maps in
+    // img.dat, so the raw and light microscope branches have nothing to offer here.
+    _file_tree->addCustomButtonRow(FILE_GROUP::ANALYZED, STR_ELEMENT_STATS);
+    // TODO: need to implement
+    //_file_tree->addCustomContext(FILE_GROUP::ANALYZED, STR_H5_EXPORT);
+
+    _file_tree->addCustomContext(FILE_GROUP::RAW, STR_PROCESS);
+    _file_tree->addCustomContext(FILE_GROUP::RAW, STR_BATCH_ROI);
+    _file_tree->addCustomButtonRow(FILE_GROUP::RAW, STR_PROCESS, STR_BATCH_ROI);
+
+    _file_tree->addCustomContext(FILE_GROUP::VLM, STR_GEN_SCAN_AREA);
+    _file_tree->addCustomButtonRow(FILE_GROUP::VLM, STR_GEN_SCAN_AREA);
+
+    // The directories whose contents are already a branch of their own. What
+    // is left of the workspace goes under "Other".
+    _file_tree->set_other_ignored_dirs(QStringList() << "img.dat" << "mda" << "vlm");
+
+    connect(_file_tree, &FileTreeWidget::loadList, this, &MapsWorkspaceFilesWidget::onTreeLoadList);
+    connect(_file_tree, &FileTreeWidget::unloadList, this, &MapsWorkspaceFilesWidget::onTreeUnloadList);
+    connect(_file_tree, &FileTreeWidget::customContext, this, &MapsWorkspaceFilesWidget::onCustomContext);
+    connect(_file_tree, &FileTreeWidget::customButton, this, &MapsWorkspaceFilesWidget::onCustomButton);
+    connect(_file_tree, &FileTreeWidget::selectNewRow, this, &MapsWorkspaceFilesWidget::onDatasetSelected);
+    connect(_file_tree, &FileTreeWidget::refreshGroup, this, &MapsWorkspaceFilesWidget::onRefreshGroup);
 
     _per_pixel_fit_widget = std::make_unique<PerPixelFitWidget>();
     connect(_per_pixel_fit_widget.get(), &PerPixelFitWidget::processed_list_update, this, &MapsWorkspaceFilesWidget::onProcessed_list_update);
@@ -111,12 +124,7 @@ void MapsWorkspaceFilesWidget::createLayout()
     connect(&_gen_scan_vlm_widget, &GenScanVlmWidget::new_scan_area, this, &MapsWorkspaceFilesWidget::newScanArea);
 
     QLayout* vlayout = new QVBoxLayout();
-
-    _tab_widget->insertTab(0, _h5_tab_widget, "Analyzed Data");
-    _tab_widget->insertTab(1, _mda_tab_widget, "Raw Data");
-    _tab_widget->insertTab(2, _vlm_tab_widget, "Light Microscope");
-    
-    vlayout->addWidget(_tab_widget);
+    vlayout->addWidget(_file_tree);
     vlayout->setSpacing(0);
 	vlayout->setContentsMargins(0, 0, 0, 0);
     setLayout(vlayout);
@@ -130,8 +138,10 @@ void MapsWorkspaceFilesWidget::setModel(MapsWorkspaceModel *model)
     // Swapping the model out from under it, and then the caller destroying it, is
     // what the wait is here to prevent.
     _waitForOpenJob();
+    _pending_batches.clear();
     _finishOpenBatch();
     _open_queue.clear();
+    _other_types.clear();
 
 	if (_model != nullptr)
 	{
@@ -141,10 +151,16 @@ void MapsWorkspaceFilesWidget::setModel(MapsWorkspaceModel *model)
         // doneLoadingROIS was connected below but never dropped here, so the old
         // model could still drive updateROIS() after the swap.
         disconnect(_model, &MapsWorkspaceModel::doneLoadingROIS, this, &MapsWorkspaceFilesWidget::updateROIS);
+        disconnect(_model, &MapsWorkspaceModel::doneLoading, this, &MapsWorkspaceFilesWidget::onWorkspaceLoaded);
         disconnect(_model, &MapsWorkspaceModel::doneUnloading, this, &MapsWorkspaceFilesWidget::clearLists);
         //disconnect(_model, &MapsWorkspaceModel::newFitParamsFileLoaded, this, &MapsWorkspaceFilesWidget::loadedFitParams);
 	}
-	
+
+    // Every branch, not just "Other": the rows belong to the workspace being
+    // detached, and until the new model's scans report in they would otherwise
+    // sit there selectable, naming files the new model cannot resolve.
+    _file_tree->unload_all();
+
 	_model = model;
 	if (_model != nullptr)
 	{
@@ -158,24 +174,67 @@ void MapsWorkspaceFilesWidget::setModel(MapsWorkspaceModel *model)
         connect(_model, &MapsWorkspaceModel::doneLoadingVLM, this, &MapsWorkspaceFilesWidget::updatedVLM);
         connect(_model, &MapsWorkspaceModel::doneLoadingImgDat, this, &MapsWorkspaceFilesWidget::updatedHDF);
         connect(_model, &MapsWorkspaceModel::doneLoadingROIS, this, &MapsWorkspaceFilesWidget::updateROIS);
+        // "Other" is whatever the scans did not claim, so it can only be worked
+        // out once they have all reported in.
+        connect(_model, &MapsWorkspaceModel::doneLoading, this, &MapsWorkspaceFilesWidget::onWorkspaceLoaded);
         connect(_model, &MapsWorkspaceModel::doneUnloading, this, &MapsWorkspaceFilesWidget::clearLists);
         //connect(_model, &MapsWorkspaceModel::newFitParamsFileLoaded, this, &MapsWorkspaceFilesWidget::loadedFitParams);
-        connect(_h5_tab_widget, &FileTabWidget::onRefresh, _model, &MapsWorkspaceModel::reload_analyzed);
-        connect(_vlm_tab_widget, &FileTabWidget::onRefresh, _model, &MapsWorkspaceModel::reload_vlm);
-        connect(_mda_tab_widget, &FileTabWidget::onRefresh, _model, &MapsWorkspaceModel::reload_raw);
 	}
 
 }
 
 //---------------------------------------------------------------------------
 
+void MapsWorkspaceFilesWidget::onWorkspaceLoaded()
+{
+    if (_model == nullptr)
+    {
+        return;
+    }
+    _file_tree->set_other_root(_model->get_directory());
+}
+
+//---------------------------------------------------------------------------
+
+void MapsWorkspaceFilesWidget::onRefreshGroup(FILE_GROUP group)
+{
+    if (_model == nullptr)
+    {
+        return;
+    }
+
+    switch (group)
+    {
+    case FILE_GROUP::ANALYZED:
+        _model->reload_analyzed();
+        break;
+    case FILE_GROUP::RAW:
+        _model->reload_raw();
+        break;
+    case FILE_GROUP::VLM:
+        _model->reload_vlm();
+        break;
+    case FILE_GROUP::OTHER:
+        // FileTreeWidget rescans that branch itself; it never reaches here.
+        return;
+    }
+
+    // The reload emits its doneLoading* signal before returning, so the branch
+    // is already rebuilt. "Other" is defined as what the branches did not
+    // claim, so it has to be worked out again or a file that just moved into a
+    // scanned directory ends up listed twice, once in each.
+    _file_tree->set_other_root(_model->get_directory());
+}
+
+//---------------------------------------------------------------------------
+
 void MapsWorkspaceFilesWidget::updatedMDA()
 {
-    _mda_tab_widget->set_file_list(_model->get_raw_file_list());
+    _file_tree->set_file_list(FILE_GROUP::RAW, _model->get_raw_file_list());
     std::vector<QString> loaded_names = _model->get_loaded_raw_names();
     for (const auto& itr : loaded_names)
     {
-        _mda_tab_widget->loaded_file_status_changed(File_Loaded_Status::LOADED, itr);
+        _file_tree->loaded_file_status_changed(FILE_GROUP::RAW, File_Loaded_Status::LOADED, itr);
     }
 }
 
@@ -183,25 +242,24 @@ void MapsWorkspaceFilesWidget::updatedMDA()
 
 void MapsWorkspaceFilesWidget::updatedVLM()
 {
-    _vlm_tab_widget->set_file_list(_model->get_vlm_file_list());
+    _file_tree->set_file_list(FILE_GROUP::VLM, _model->get_vlm_file_list());
     std::vector<QString> loaded_names = _model->get_loaded_vlm_names();
     for (const auto& itr : loaded_names)
     {
-        _vlm_tab_widget->loaded_file_status_changed(File_Loaded_Status::LOADED, itr);
+        _file_tree->loaded_file_status_changed(FILE_GROUP::VLM, File_Loaded_Status::LOADED, itr);
     }
-    //_vlm_tab_widget->set_roi_num_list(_model->get_region_num_list());
 }
 //---------------------------------------------------------------------------
 
 void MapsWorkspaceFilesWidget::updatedHDF()
 {
-    _h5_tab_widget->set_file_list(_model->get_hdf5_file_list());
+    _file_tree->set_file_list(FILE_GROUP::ANALYZED, _model->get_hdf5_file_list());
     std::vector<QString> loaded_names = _model->get_loaded_h5_names();
     for (const auto& itr : loaded_names)
     {
-        _h5_tab_widget->loaded_file_status_changed(File_Loaded_Status::LOADED, itr);
+        _file_tree->loaded_file_status_changed(FILE_GROUP::ANALYZED, File_Loaded_Status::LOADED, itr);
     }
-    _h5_tab_widget->set_roi_num_list(_model->get_roi_num_list());
+    _file_tree->set_roi_num_list(_model->get_roi_num_list());
 }
 
 //---------------------------------------------------------------------------
@@ -213,27 +271,289 @@ void MapsWorkspaceFilesWidget::updateROIS()
     {
         return;
     }
-    _h5_tab_widget->set_roi_num_list(_model->get_roi_num_list());
-    _mda_tab_widget->set_roi_num_list(_model->get_roi_num_list());
+    _file_tree->set_roi_num_list(_model->get_roi_num_list());
 }
 
 //---------------------------------------------------------------------------
 
 void MapsWorkspaceFilesWidget::update_roi_num(QString name, int val)
 {
-    _h5_tab_widget->set_roi_num(name, val);
-    _mda_tab_widget->set_roi_num(name, val);
+    _file_tree->set_roi_num(name, val);
 }
 
 //---------------------------------------------------------------------------
 
 void MapsWorkspaceFilesWidget::setFileTabActionsEnabled(bool val)
 {
-    
-    _h5_tab_widget->setActionsAndButtonsEnabled(val);
-    _mda_tab_widget->setActionsAndButtonsEnabled(val);
-    _vlm_tab_widget->setActionsAndButtonsEnabled(val);
-    
+    _file_tree->setActionsAndButtonsEnabled(val);
+}
+
+//---------------------------------------------------------------------------
+
+void MapsWorkspaceFilesWidget::onTreeLoadList(const QStringList& names_list, FILE_GROUP group)
+{
+    if (names_list.count() == 0)
+    {
+        return;
+    }
+
+    switch (group)
+    {
+    case FILE_GROUP::ANALYZED:
+        onOpenModel(names_list, MODEL_TYPE::MAPS_H5, group);
+        break;
+    case FILE_GROUP::RAW:
+        onOpenModel(names_list, MODEL_TYPE::RAW, group);
+        break;
+    case FILE_GROUP::VLM:
+        onOpenModel(names_list, MODEL_TYPE::VLM, group);
+        break;
+    case FILE_GROUP::OTHER:
+        _openOtherList(names_list);
+        break;
+    }
+}
+
+//---------------------------------------------------------------------------
+
+void MapsWorkspaceFilesWidget::onTreeUnloadList(const QStringList& names_list, FILE_GROUP group)
+{
+    if (names_list.count() == 0)
+    {
+        return;
+    }
+
+    if (group != FILE_GROUP::OTHER)
+    {
+        switch (group)
+        {
+        case FILE_GROUP::ANALYZED:
+            onCloseModel(names_list, MODEL_TYPE::MAPS_H5, group);
+            break;
+        case FILE_GROUP::RAW:
+            onCloseModel(names_list, MODEL_TYPE::RAW, group);
+            break;
+        case FILE_GROUP::VLM:
+            onCloseModel(names_list, MODEL_TYPE::VLM, group);
+            break;
+        default:
+            break;
+        }
+        return;
+    }
+
+    // An "Other" selection can hold files of all three kinds; close each kind
+    // against the map it was opened into.
+    QStringList by_type[3];
+    for (const QString& name : names_list)
+    {
+        const auto itr = _other_types.find(name);
+        if (itr == _other_types.end())
+        {
+            // Never opened from here, so there is nothing to close.
+            continue;
+        }
+        by_type[static_cast<int>(itr->second)].append(name);
+    }
+
+    const MODEL_TYPE types[3] = { MODEL_TYPE::MAPS_H5, MODEL_TYPE::RAW, MODEL_TYPE::VLM };
+    for (const MODEL_TYPE mt : types)
+    {
+        QStringList& sl = by_type[static_cast<int>(mt)];
+        if (sl.count() > 0)
+        {
+            onCloseModel(sl, mt, FILE_GROUP::OTHER);
+        }
+    }
+}
+
+//---------------------------------------------------------------------------
+
+bool MapsWorkspaceFilesWidget::_classifyOtherFile(const QFileInfo& fileinfo, MODEL_TYPE& out_type)
+{
+    const QString ext = fileinfo.suffix().toLower();
+
+    if (ext == "sws" || ext == "tif" || ext == "tiff" || ext == "png")
+    {
+        out_type = MODEL_TYPE::VLM;
+        return true;
+    }
+
+    // mda, mca, and the per detector mca0..mcaN.
+    if (ext == "mda" || ext.startsWith("mca"))
+    {
+        out_type = MODEL_TYPE::RAW;
+        return true;
+    }
+
+    // An hdf5 container can be either an analyzed dataset or a raw scan, and
+    // the suffix does not say which, so look inside rather than guess. This is
+    // the same pair of checks the directory scans use. Both take the hdf5
+    // mutex, which is why this belongs on a pool thread and not in a click
+    // handler.
+    if (ext == "hdf" || ext == "hdf5" || ext == "emd" || ext.startsWith("h5"))
+    {
+        if (check_imgdat_h5(fileinfo))
+        {
+            out_type = MODEL_TYPE::MAPS_H5;
+            return true;
+        }
+        if (check_raw_h5(fileinfo))
+        {
+            out_type = MODEL_TYPE::RAW;
+            return true;
+        }
+        return false;
+    }
+
+    return false;
+}
+
+//---------------------------------------------------------------------------
+
+void MapsWorkspaceFilesWidget::_openOtherList(const QStringList& keys)
+{
+    if (_model == nullptr || keys.count() == 0)
+    {
+        return;
+    }
+
+    if (_classify_future.valid())
+    {
+        logW << "Still working out how to open the previous selection\n";
+        return;
+    }
+
+    std::vector<std::pair<QString, QFileInfo>> work;
+    work.reserve(keys.count());
+    for (const QString& key : keys)
+    {
+        const QFileInfo finfo = _file_tree->other_file_info(key);
+        if (finfo.isFile())
+        {
+            work.emplace_back(key, finfo);
+        }
+        else
+        {
+            logW << "Don't know how to open " << key.toStdString() << "\n";
+            _file_tree->loaded_file_status_changed(FILE_GROUP::OTHER, File_Loaded_Status::FAILED_LOADING, key);
+        }
+    }
+
+    if (work.empty())
+    {
+        return;
+    }
+
+    // Classifying a container means opening it, and "All Visible In Group" on
+    // this branch can be hundreds of files - that is a frozen window if it
+    // runs in the click handler. The job copies the list and touches neither
+    // the widget nor the model, so it is safe to abandon.
+    setFileTabActionsEnabled(false);
+    _classify_future = Global_Thread_Pool::inst()->enqueue([work]()
+        {
+            std::vector<OtherClassification> out;
+            out.reserve(work.size());
+            for (const auto& itr : work)
+            {
+                OtherClassification result;
+                result.key = itr.first;
+                result.type = MODEL_TYPE::MAPS_H5;
+                result.ok = _classifyOtherFile(itr.second, result.type);
+                out.push_back(result);
+            }
+            return out;
+        });
+    _classify_poll_timer.start();
+}
+
+//---------------------------------------------------------------------------
+
+void MapsWorkspaceFilesWidget::_pollClassifyJob()
+{
+    if (false == _classify_future.valid())
+    {
+        _classify_poll_timer.stop();
+        return;
+    }
+
+    // Zero timeout: this is a timer slot on the GUI thread and must not block.
+    if (_classify_future.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready)
+    {
+        return;
+    }
+    _classify_poll_timer.stop();
+
+    std::vector<OtherClassification> results;
+    try
+    {
+        // Anything escaping a timer slot unwinds into the event loop.
+        results = _classify_future.get();
+    }
+    catch (...)
+    {
+        logE << "Failed working out how to open the selected files\n";
+    }
+
+    // onOpenModel() disables them again for whatever it starts.
+    setFileTabActionsEnabled(true);
+
+    if (_model == nullptr)
+    {
+        return;
+    }
+
+    QStringList by_type[3];
+    for (const OtherClassification& result : results)
+    {
+        if (false == result.ok)
+        {
+            logW << "Don't know how to open " << result.key.toStdString() << "\n";
+            _file_tree->loaded_file_status_changed(FILE_GROUP::OTHER, File_Loaded_Status::FAILED_LOADING, result.key);
+            continue;
+        }
+
+        // The scans never saw this file, so the model cannot resolve the key
+        // until it is told about it.
+        _model->add_other_file(result.key, _file_tree->other_file_info(result.key));
+        _other_types[result.key] = result.type;
+        by_type[static_cast<int>(result.type)].append(result.key);
+    }
+
+    // One batch is one model type; onOpenModel() queues the rest.
+    const MODEL_TYPE types[3] = { MODEL_TYPE::MAPS_H5, MODEL_TYPE::RAW, MODEL_TYPE::VLM };
+    for (const MODEL_TYPE mt : types)
+    {
+        QStringList& sl = by_type[static_cast<int>(mt)];
+        if (sl.count() > 0)
+        {
+            onOpenModel(sl, mt, FILE_GROUP::OTHER);
+        }
+    }
+}
+
+//---------------------------------------------------------------------------
+
+void MapsWorkspaceFilesWidget::_abandonClassifyJob()
+{
+    _classify_poll_timer.stop();
+    if (false == _classify_future.valid())
+    {
+        return;
+    }
+
+    try
+    {
+        static_cast<void>(_classify_future.get());
+    }
+    catch (...)
+    {
+        logE << "Failed working out how to open the selected files\n";
+    }
+
+    // _openOtherList() turned them off and nothing else will turn them back on
+    // now that the result is being thrown away.
+    setFileTabActionsEnabled(true);
 }
 
 //---------------------------------------------------------------------------
@@ -249,27 +569,34 @@ void MapsWorkspaceFilesWidget::setFileTabActionsEnabled(bool val)
 // nothing pumps events, the pool job holds a model pointer captured by value
 // instead of reaching back through the widget, and setModel()/the destructor wait
 // for whatever is in flight.
-void MapsWorkspaceFilesWidget::onOpenModel(const QStringList& names_list, MODEL_TYPE mt)
+void MapsWorkspaceFilesWidget::onOpenModel(const QStringList& names_list, MODEL_TYPE mt, FILE_GROUP group)
 {
+    // Before the queueing below: with no model nothing can be opened, and a
+    // batch parked in _pending_batches would never be collected.
+    if (names_list.count() == 0 || _model == nullptr)
+    {
+        return;
+    }
+
     if (_open_total > 0)
     {
-        // A batch is already draining. The file tab actions are disabled while one
-        // runs so this is not expected, but appending beats dropping the request -
-        // as long as the type matches, since each type reports to a different tab.
-        if (mt == _open_type)
+        // A batch is already draining. Appending to it only works when every
+        // file still reports to the same map and the same branch; otherwise the
+        // request waits its turn, which the "Other" branch relies on since one
+        // selection there can cover all three model types.
+        if (mt == _open_type && group == _open_group)
         {
             _open_queue.append(names_list);
             _open_total += names_list.count();
         }
         else
         {
-            logW << "Ignoring open request: a batch of a different model type is still loading\n";
+            OpenBatch batch;
+            batch.names = names_list;
+            batch.type = mt;
+            batch.group = group;
+            _pending_batches.append(batch);
         }
-        return;
-    }
-
-    if (_model == nullptr || names_list.count() == 0)
-    {
         return;
     }
 
@@ -277,6 +604,7 @@ void MapsWorkspaceFilesWidget::onOpenModel(const QStringList& names_list, MODEL_
 
     _open_queue = names_list;
     _open_type = mt;
+    _open_group = group;
     _open_total = names_list.count();
     _open_done = 0;
 
@@ -285,11 +613,39 @@ void MapsWorkspaceFilesWidget::onOpenModel(const QStringList& names_list, MODEL_
 
 //---------------------------------------------------------------------------
 
+void MapsWorkspaceFilesWidget::_startPendingBatch()
+{
+    if (_pending_batches.isEmpty() || _open_total > 0)
+    {
+        return;
+    }
+
+    const OpenBatch batch = _pending_batches.takeFirst();
+    onOpenModel(batch.names, batch.type, batch.group);
+}
+
+//---------------------------------------------------------------------------
+
 void MapsWorkspaceFilesWidget::_startNextOpen()
 {
-    if (_open_queue.isEmpty() || _model == nullptr)
+    if (_model == nullptr)
+    {
+        // The workspace went away mid batch. Nothing queued behind it can be
+        // opened either, so drop it rather than leave it parked forever.
+        logW << "Workspace closed while loading; abandoning "
+             << (_open_queue.count() + _pending_batches.count()) << " queued request(s)\n";
+        _pending_batches.clear();
+        _finishOpenBatch();
+        return;
+    }
+
+    if (_open_queue.isEmpty())
     {
         _finishOpenBatch();
+        if (false == _pending_batches.isEmpty())
+        {
+            QTimer::singleShot(0, this, &MapsWorkspaceFilesWidget::_startPendingBatch);
+        }
         return;
     }
 
@@ -335,6 +691,10 @@ void MapsWorkspaceFilesWidget::_startNextOpen()
 
     // MODEL_TYPE::VLM. Also loaded on the GUI thread; the thread pool variant this
     // replaced was already commented out before any of this.
+    // Snapshot the branch before the emit, the same way _completeOpenH5() and
+    // _completeOpenRaw() do: a slot on loaded_model() can start another batch
+    // and leave _open_group pointing somewhere else.
+    const FILE_GROUP group = _open_group;
     File_Loaded_Status load_status = FAILED_LOADING;
     std::shared_ptr<VLM_Model> vlm_model = model->get_VLM_Model(name);
     if (vlm_model != nullptr)
@@ -350,7 +710,7 @@ void MapsWorkspaceFilesWidget::_startNextOpen()
     {
         return;
     }
-    _vlm_tab_widget->loaded_file_status_changed(load_status, name);
+    _file_tree->loaded_file_status_changed(group, load_status, name);
     _advanceOpenBatch();
 }
 
@@ -409,6 +769,7 @@ void MapsWorkspaceFilesWidget::_pollOpenJob()
 void MapsWorkspaceFilesWidget::_completeOpenH5(std::shared_ptr<MapsH5Model> h5_model)
 {
     const QString name = _open_current;
+    const FILE_GROUP group = _open_group;
     File_Loaded_Status load_status = FAILED_LOADING;
     QPointer<MapsWorkspaceFilesWidget> alive(this);
 
@@ -452,7 +813,7 @@ void MapsWorkspaceFilesWidget::_completeOpenH5(std::shared_ptr<MapsH5Model> h5_m
         }
     }
 
-    _h5_tab_widget->loaded_file_status_changed(load_status, name);
+    _file_tree->loaded_file_status_changed(group, load_status, name);
     _advanceOpenBatch();
 }
 
@@ -461,6 +822,7 @@ void MapsWorkspaceFilesWidget::_completeOpenH5(std::shared_ptr<MapsH5Model> h5_m
 void MapsWorkspaceFilesWidget::_completeOpenRaw(std::shared_ptr<RAW_Model> raw_model)
 {
     const QString name = _open_current;
+    const FILE_GROUP group = _open_group;
     File_Loaded_Status load_status = FAILED_LOADING;
     QPointer<MapsWorkspaceFilesWidget> alive(this);
 
@@ -474,7 +836,7 @@ void MapsWorkspaceFilesWidget::_completeOpenRaw(std::shared_ptr<RAW_Model> raw_m
         }
     }
 
-    _mda_tab_widget->loaded_file_status_changed(load_status, name);
+    _file_tree->loaded_file_status_changed(group, load_status, name);
     _advanceOpenBatch();
 }
 
@@ -494,6 +856,12 @@ void MapsWorkspaceFilesWidget::_advanceOpenBatch()
     if (_open_queue.isEmpty())
     {
         _finishOpenBatch();
+        // Only the natural end of a batch pulls the next one in. The teardown
+        // paths drop whatever is pending before they call _finishOpenBatch().
+        if (false == _pending_batches.isEmpty())
+        {
+            QTimer::singleShot(0, this, &MapsWorkspaceFilesWidget::_startPendingBatch);
+        }
         return;
     }
 
@@ -534,6 +902,7 @@ void MapsWorkspaceFilesWidget::waitForPendingOpenJobs()
     // Same sequence setModel() uses: drain the in flight job, then tear the batch
     // down (which clears the queue and restores the wait cursor).
     _waitForOpenJob();
+    _pending_batches.clear();
     _finishOpenBatch();
 }
 
@@ -542,6 +911,10 @@ void MapsWorkspaceFilesWidget::waitForPendingOpenJobs()
 void MapsWorkspaceFilesWidget::_waitForOpenJob()
 {
     _open_poll_timer.stop();
+
+    // Nothing may start off the back of a classify result once we are tearing
+    // the batch down.
+    _abandonClassifyJob();
 
     // Deliberately a blocking wait with no processEvents(): the job is running
     // through the MapsWorkspaceModel, and pumping here is exactly what let that
@@ -587,19 +960,37 @@ void MapsWorkspaceFilesWidget::closeAllModels(MODEL_TYPE mt)
         {
         case MODEL_TYPE::MAPS_H5:
             _model->unload_all_H5_Model();
-            _h5_tab_widget->loaded_file_status_changed_all(load_status);
             names_list = _model->get_h5_names_as_qstringlist();
             break;
         case MODEL_TYPE::RAW:
             _model->unload_all_RAW_Model();
-            _mda_tab_widget->loaded_file_status_changed_all(load_status);
             break;
         case MODEL_TYPE::VLM:
             _model->unload_all_VLM_Model();
-            _vlm_tab_widget->loaded_file_status_changed_all(load_status);
             break;
         }
-    
+
+        _file_tree->loaded_file_status_changed_all(_group_for_type(mt), load_status);
+        // Files opened out of the "Other" branch went into the same map, so
+        // their rows are stale too. Only the ones that actually opened: see
+        // onCloseModel() on why a red row keeps its icon.
+        QStringList done;
+        for (const auto& itr : _other_types)
+        {
+            if (itr.second != mt)
+            {
+                continue;
+            }
+            if (_file_tree->file_status(FILE_GROUP::OTHER, itr.first) == LOADED)
+            {
+                _file_tree->loaded_file_status_changed(FILE_GROUP::OTHER, load_status, itr.first);
+            }
+            done.append(itr.first);
+        }
+        for (const QString& key : done)
+        {
+            _other_types.erase(key);
+        }
     }
 
     setFileTabActionsEnabled(true);
@@ -608,32 +999,44 @@ void MapsWorkspaceFilesWidget::closeAllModels(MODEL_TYPE mt)
 
 //---------------------------------------------------------------------------
 
-void MapsWorkspaceFilesWidget::onCloseModel(const QStringList& names_list, MODEL_TYPE mt)
+void MapsWorkspaceFilesWidget::onCloseModel(const QStringList& names_list, MODEL_TYPE mt, FILE_GROUP group)
 {
     // The open job running right now may be inserting the very model this is
     // about to erase; let it finish first.
     waitForPendingOpenJobs();
 
     setFileTabActionsEnabled(false);
-    File_Loaded_Status load_status = UNLOADED;
     if (_model != nullptr)
     {
         foreach(QString name, names_list)
         {
+            // A row that never opened, or that went red, keeps the icon it
+            // has. Painting it gray would claim the file had been open and
+            // was closed cleanly, which is how a failed load used to lose its
+            // red marker to the next Unload.
+            const bool was_loaded = (_file_tree->file_status(group, name) == LOADED);
+
             switch (mt)
             {
             case MODEL_TYPE::MAPS_H5:
                 _model->unload_H5_Model(name);
-                _h5_tab_widget->loaded_file_status_changed(load_status, name);
                 break;
             case MODEL_TYPE::RAW:
                 _model->unload_RAW_Model(name);
-                _mda_tab_widget->loaded_file_status_changed(load_status, name);
                 break;
             case MODEL_TYPE::VLM:
                 _model->unload_VLM_Model(name);
-                _vlm_tab_widget->loaded_file_status_changed(load_status, name);
                 break;
+            }
+
+            if (group == FILE_GROUP::OTHER)
+            {
+                _other_types.erase(name);
+            }
+
+            if (was_loaded)
+            {
+                _file_tree->loaded_file_status_changed(group, File_Loaded_Status::UNLOADED, name);
             }
         }
     }
@@ -646,15 +1049,16 @@ void MapsWorkspaceFilesWidget::onCloseModel(const QStringList& names_list, MODEL
 
 void MapsWorkspaceFilesWidget::clearLists()
 {
-	_h5_tab_widget->unload_all();
-	_mda_tab_widget->unload_all();
-	_vlm_tab_widget->unload_all();
+    _other_types.clear();
+	_file_tree->unload_all();
 }
 
 //---------------------------------------------------------------------------
 
-void MapsWorkspaceFilesWidget::onCustomContext(const QString& context_label, const QStringList& file_list)
+void MapsWorkspaceFilesWidget::onCustomContext(const QString& context_label, const QStringList& file_list, FILE_GROUP group)
 {
+    Q_UNUSED(group);
+
     if (context_label == STR_PROCESS)
     {
         onPerPixelProcessList(file_list);
@@ -683,8 +1087,10 @@ void MapsWorkspaceFilesWidget::onCustomContext(const QString& context_label, con
 
 //---------------------------------------------------------------------------
 
-void MapsWorkspaceFilesWidget::onCustomButton(const QString& context_label, const QStringList& file_list)
+void MapsWorkspaceFilesWidget::onCustomButton(const QString& context_label, const QStringList& file_list, FILE_GROUP group)
 {
+    Q_UNUSED(group);
+
     if (context_label == STR_PROCESS)
     {
         onPerPixelProcessList(file_list);
@@ -717,7 +1123,7 @@ void MapsWorkspaceFilesWidget::onPerPixelProcessList(const QStringList& file_lis
     }
 
     _per_pixel_fit_widget->setDir(_model->get_directory_name().toStdString());
-    onCloseModel(file_list, MODEL_TYPE::MAPS_H5);
+    onCloseModel(file_list, MODEL_TYPE::MAPS_H5, FILE_GROUP::ANALYZED);
     _per_pixel_fit_widget->updateFileList(file_list);
     _per_pixel_fit_widget->show();
 }
@@ -732,7 +1138,7 @@ void MapsWorkspaceFilesWidget::onPerPixelProcessListAnalyzed(const QStringList& 
     }
 
     _per_pixel_fit_widget->setDir(_model->get_directory_name().toStdString());
-    onCloseModel(file_list, MODEL_TYPE::MAPS_H5);
+    onCloseModel(file_list, MODEL_TYPE::MAPS_H5, FILE_GROUP::ANALYZED);
     QStringList nfile_list = file_list;
     // for each files replace .mda.h5[0-n] to .mda and remove duplicates
     for(QString &str : nfile_list)
@@ -800,7 +1206,7 @@ void MapsWorkspaceFilesWidget::onBatchRoiList(const QStringList& file_list)
         }
     }
 
-    
+
     //create batch roi process widget and pass workspace
     if (_batch_roi_fit_widget == nullptr)
     {
@@ -857,8 +1263,8 @@ void MapsWorkspaceFilesWidget::newScanArea(const QString &name)
     {
         _model->reload_vlm();
     }
-    onOpenModel(vlm_list, MODEL_TYPE::VLM);
-    
+    onOpenModel(vlm_list, MODEL_TYPE::VLM, FILE_GROUP::VLM);
+
 }
 
 //---------------------------------------------------------------------------
@@ -869,7 +1275,7 @@ void MapsWorkspaceFilesWidget::onProcessed_list_update(QStringList file_list)
     {
         _model->reload_analyzed();
 
-        onOpenModel(file_list, MODEL_TYPE::MAPS_H5);
+        onOpenModel(file_list, MODEL_TYPE::MAPS_H5, FILE_GROUP::ANALYZED);
     }
 }
 
