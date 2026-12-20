@@ -118,6 +118,7 @@ void Preferences::_clear_map()
         {STR_EXTRA_DOCK, QVariant()},
         {STR_PRF_STRICT_REGEX, QVariant()},
         {STR_PRF_FILE_SIZE, QVariant()},
+        {STR_PRF_FILE_BROWSER_STYLE, QVariant()},
         {STR_PRF_SHOW_DATASET_ON_LOAD, QVariant()},
         {STR_PREF_RADIO_LOAD_SELECTED_OPTION, QVariant()},
         {STR_PREF_SPRECTRA_CONTROLS_HORIZONTAL_OPTION, QVariant()},

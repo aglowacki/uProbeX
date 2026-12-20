@@ -115,6 +115,8 @@ private:
 
    QComboBox* _cb_file_size;
 
+   QComboBox* _cb_file_browser_style;
+
    QComboBox* _ck_int_spec_horiz;
 
    QCheckBox* _ck_use_opengl;

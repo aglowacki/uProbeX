@@ -88,7 +88,15 @@ PreferencesDisplay::PreferencesDisplay(QWidget* parent) : QWidget(parent)
    _cb_file_size->addItem("Kilobytes (Kb)");
    _cb_file_size->addItem("Megabytes (Mb)");
    _cb_file_size->addItem("Gigabytes (Gb)");
-   _cb_file_size->setCurrentIndex(Preferences::inst()->getValue(STR_PRF_FILE_SIZE).toInt()); 
+   _cb_file_size->setCurrentIndex(Preferences::inst()->getValue(STR_PRF_FILE_SIZE).toInt());
+
+   QLabel* lblFileBrowserStyle = new QLabel("Workspace file browser :");
+   lblFileBrowserStyle->setFont(font);
+   _cb_file_browser_style = new QComboBox();
+   // Order must match FILE_BROWSER_STYLE_TREE / FILE_BROWSER_STYLE_TABS.
+   _cb_file_browser_style->addItem("Single tree (Analyzed / Raw / Light Microscope / Other)");
+   _cb_file_browser_style->addItem("Separate tabs (classic)");
+   _cb_file_browser_style->setCurrentIndex(Preferences::inst()->getValue(STR_PRF_FILE_BROWSER_STYLE).toInt());
 
    QLabel* lblStrictRegex = new QLabel("Strict Regular Expressions for file filter.\n True: The file filter string is unchanged.\n False: Prepend and append '*' to file filter.");
    lblSearchDatasets->setFont(font);
@@ -113,6 +121,7 @@ PreferencesDisplay::PreferencesDisplay(QWidget* parent) : QWidget(parent)
    mainLayout->addRow(lblDeciPrecision, m_decimalPreci);
    mainLayout->addRow(lblUseDarkTheme, _cb_themes);
    mainLayout->addRow(lblFileSize, _cb_file_size);
+   mainLayout->addRow(lblFileBrowserStyle, _cb_file_browser_style);
    mainLayout->addRow(lblShowDatasetOnSelect, _ck_show_dataset_on_select);
    mainLayout->addRow(lblShowDatasetOnLoad, _ck_show_dataset_on_load);
    mainLayout->addRow(lblIntSpecControlLoc, _ck_int_spec_horiz);
@@ -187,6 +196,7 @@ void PreferencesDisplay::acceptChanges()
     Preferences::inst()->setValue(STR_SEARCH_SUB_DIR_FOR_DATASETS, _ck_search_datasets->isChecked());
     Preferences::inst()->setValue(STR_PRF_STRICT_REGEX, _ck_strict_regex->isChecked());
     Preferences::inst()->setValue(STR_PRF_FILE_SIZE, _cb_file_size->currentIndex());
+    Preferences::inst()->setValue(STR_PRF_FILE_BROWSER_STYLE, _cb_file_browser_style->currentIndex());
     Preferences::inst()->setValue(STR_PFR_USE_OPENGL, _ck_use_opengl->isChecked());
     Preferences::inst()->setValue(STR_PRF_COMPACT_COUNTS_VIEW, _ck_use_compact_view->isChecked());
     

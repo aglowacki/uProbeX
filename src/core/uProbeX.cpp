@@ -1552,6 +1552,16 @@ void uProbeX::processPreferencesUpdate()
 
     //adjustAutoSaveSettings();
 
+    // Every open workspace window picks up the file browser style here, so
+    // the switch does not wait for a restart.
+    for (MapsWorkspaceController* controller : _mapsWorkspaceControllers)
+    {
+        if (controller != nullptr)
+        {
+            controller->reload_file_browser_style();
+        }
+    }
+
     updateContextMenus();
 
     updatePreference();

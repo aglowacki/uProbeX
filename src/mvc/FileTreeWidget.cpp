@@ -58,7 +58,7 @@ bool FileTreeItem::operator<(const QTreeWidgetItem& other) const
 
 //---------------------------------------------------------------------------
 
-FileTreeWidget::FileTreeWidget(QWidget* parent) : QWidget(parent)
+FileTreeWidget::FileTreeWidget(QWidget* parent) : FileBrowserWidget(parent)
 {
     _current_group = FILE_GROUP::ANALYZED;
     _name_column_user_sized = false;

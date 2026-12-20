@@ -131,6 +131,11 @@
 #define STR_EXTRA_DOCK "ExtraDock"
 #define STR_PRF_STRICT_REGEX "StrictRegEx"
 #define STR_PRF_FILE_SIZE "FileSize"
+#define STR_PRF_FILE_BROWSER_STYLE "FileBrowserStyle"
+// Values of STR_PRF_FILE_BROWSER_STYLE. Tree is 0, which is what an unset
+// preference reads back as.
+#define FILE_BROWSER_STYLE_TREE 0
+#define FILE_BROWSER_STYLE_TABS 1
 #define STR_PRF_SHOW_DATASET_ON_LOAD "ShowOnLoad"
 #define STR_PREF_RADIO_LOAD_SELECTED_OPTION "Load_Selected_Opt"
 #define STR_PREF_SPRECTRA_CONTROLS_HORIZONTAL_OPTION "Spectra_Controls_Horizontal"

@@ -40,6 +40,9 @@ public:
    /** Detach the display widgets before the workspace's models are freed. */
    void detach_all_models() {if(_imgStackControllWidget!= nullptr){_imgStackControllWidget->detachAllModels();}}
 
+   /** Pick up a change to the file browser style preference. */
+   void reload_file_browser_style() {if(_imgStackControllWidget!= nullptr){_imgStackControllWidget->reloadFileBrowserStyle();}}
+
    MapsWorkspaceModel* get_model(){ return _mapsWorkspaceModel.get();}
 
    // Top level window for this workspace. Null once the user has closed it.

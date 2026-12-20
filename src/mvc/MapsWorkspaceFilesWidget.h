@@ -20,10 +20,13 @@
 #include <QListWidgetItem>
 #include <QPushButton>
 #include <QTimer>
+#include <QVBoxLayout>
 #include <future>
 #include "FitParamsTableModel.h"
 #include "mvc/ComboBoxDelegate.h"
+#include "mvc/FileBrowserWidget.h"
 #include "mvc/FileTreeWidget.h"
+#include "mvc/FileTabsWidget.h"
 #include "mvc/PerPixelFitWidget.h"
 #include "mvc/BatchRoiFitWidget.h"
 #include "mvc/ElementStatisticsWidget.h"
@@ -59,6 +62,11 @@ public:
    void setLabelWorkspacePath(QString path) {_lbl_workspace->setText(path);}
 
    void setFileTabActionsEnabled(bool val);
+
+   // Swaps the file browser over if the "File browser style" preference no
+   // longer matches what is on screen. Nothing is unloaded: the rows are
+   // rebuilt from the model, load markers and all.
+   void reloadFileBrowserStyle();
 
    // Blocks until any in flight open job has finished, and abandons anything
    // still queued. Anyone about to unload models or tear this widget's model
@@ -137,6 +145,12 @@ protected:
     */
    void createLayout();
 
+   // Creates the browser the preference asks for, wires it up and puts it in
+   // the layout. The only place that knows which of the two is up.
+   void _buildFileBrowser();
+
+   static bool _tree_style_preferred();
+
    // The onOpenModel() state machine. One file at a time: _startNextOpen() takes the
    // next name off _open_queue, _pollOpenJob() collects the thread pool future from
    // the real event loop, _completeOpen*() does the GUI side work, and
@@ -183,7 +197,12 @@ protected:
 
 private:
 
-   FileTreeWidget* _file_tree;
+   FileBrowserWidget* _file_browser;
+
+   // What _file_browser currently is, so a preference change can be spotted.
+   bool _showing_tree;
+
+   QVBoxLayout* _vlayout;
 
    QLabel* _lbl_workspace;
 

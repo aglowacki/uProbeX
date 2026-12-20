@@ -22,17 +22,7 @@
 #include <QTreeWidgetItem>
 #include <QWidget>
 #include <map>
-
-//---------------------------------------------------------------------------
-
-enum File_Loaded_Status { UNLOADED, LOADED, FAILED_LOADING };
-
-// The four roots of the tree. The first three mirror the file lists
-// MapsWorkspaceModel scans for; OTHER is everything else in the workspace
-// directory and is browsed straight off the filesystem.
-enum class FILE_GROUP { ANALYZED, RAW, VLM, OTHER };
-
-const int FILE_GROUP_COUNT = 4;
+#include <mvc/FileBrowserWidget.h>
 
 //---------------------------------------------------------------------------
 
@@ -84,7 +74,7 @@ public:
  * Microscope / Other root, a single filter over all of them, and a load,
  * unload and per group action area that follows the selection.
  */
-class FileTreeWidget : public QWidget
+class FileTreeWidget : public FileBrowserWidget
 {
     Q_OBJECT
 
@@ -92,70 +82,63 @@ public:
 
     FileTreeWidget(QWidget* parent = nullptr);
 
-    ~FileTreeWidget() {}
+    ~FileTreeWidget() override {}
 
     // Replaces everything under one of the three scanned groups.
-    void set_file_list(FILE_GROUP group, const std::map<QString, QFileInfo>& fileinfo_list);
+    void set_file_list(FILE_GROUP group, const std::map<QString, QFileInfo>& fileinfo_list) override;
 
     // UNLOADED for a row that is not there, so a caller can tell "never
     // opened" and "failed to open" apart from "loaded".
-    File_Loaded_Status file_status(FILE_GROUP group, const QString& key) const;
+    File_Loaded_Status file_status(FILE_GROUP group, const QString& key) const override;
 
     // ROI counts only make sense for the analyzed and raw branches, which is
-    // where the two tabs this replaced applied them.
-    void set_roi_num_list(const std::map<QString, int>& roi_num_map);
+    // where the two tabs applied them.
+    void set_roi_num_list(const std::map<QString, int>& roi_num_map) override;
 
-    void set_roi_num(QString name, int val);
+    void set_roi_num(QString name, int val) override;
 
     // Empties every group, including "Other".
-    void unload_all();
+    void unload_all() override;
 
-    void appendFilterHelpAction(QAction* action) { _filterHelpMenu->addAction(action); }
+    // One tree, one filter, so one help menu: the group is ignored.
+    void appendFilterHelpAction(FILE_GROUP group, QAction* action) override
+    { Q_UNUSED(group); _filterHelpMenu->addAction(action); }
+
+    void setFilterText(FILE_GROUP group, const QString& text) override
+    { Q_UNUSED(group); filterTextChanged(text); }
 
     // Registered per group: only the current group's actions and buttons are
-    // offered, which is what the three tabs this replaced did.
-    void addCustomContext(FILE_GROUP group, QString label);
+    // offered, which is what the three tabs did.
+    void addCustomContext(FILE_GROUP group, QString label) override;
 
-    void addCustomButtonRow(FILE_GROUP group, QString label);
+    void addCustomButtonRow(FILE_GROUP group, QString label) override;
 
-    void addCustomButtonRow(FILE_GROUP group, QString label, QString label2);
+    void addCustomButtonRow(FILE_GROUP group, QString label, QString label2) override;
 
-    void setActionsAndButtonsEnabled(bool val);
+    void setActionsAndButtonsEnabled(bool val) override;
 
     // Directories whose contents are already shown under another group, so
     // they are left out of "Other". Compared case insensitively.
-    void set_other_ignored_dirs(const QStringList& names) { _other_ignored_dirs = names; }
+    void set_other_ignored_dirs(const QStringList& names) override { _other_ignored_dirs = names; }
 
     // Points the "Other" branch at the workspace directory and reads its top
     // level. Call it once the scanned groups are filled: entries they already
     // list are left out.
-    void set_other_root(const QDir& dir);
+    void set_other_root(const QDir& dir) override;
 
-    void clear_other();
+    void clear_other() override;
 
     // The file behind an "Other" key, or a default QFileInfo if the key is not
     // one of ours.
-    QFileInfo other_file_info(const QString& key) const;
+    QFileInfo other_file_info(const QString& key) const override;
 
-signals:
+    bool has_other_group() const override { return true; }
 
-    void loadList(QStringList, FILE_GROUP);
+    void loaded_file_status_changed(FILE_GROUP group, File_Loaded_Status status, const QString& name) override;
 
-    void unloadList(QStringList, FILE_GROUP);
-
-    void customContext(QString, QStringList, FILE_GROUP);
-
-    void customButton(QString, QStringList, FILE_GROUP);
-
-    void refreshGroup(FILE_GROUP);
-
-    void selectNewRow(const QString&);
+    void loaded_file_status_changed_all(FILE_GROUP group, File_Loaded_Status status) override;
 
 public slots:
-
-    void loaded_file_status_changed(FILE_GROUP group, File_Loaded_Status status, const QString& name);
-
-    void loaded_file_status_changed_all(FILE_GROUP group, File_Loaded_Status status);
 
     void filterTextChanged(const QString& filter_text);
 

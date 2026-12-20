@@ -51,6 +51,9 @@ public:
 
    void savePref();
 
+   /** Swap the workspace file browser over after a preference change. */
+   void reloadFileBrowserStyle() { if (_mapsFilsWidget != nullptr) { _mapsFilsWidget->reloadFileBrowserStyle(); } }
+
    /** Open the ROI dialog for the currently displayed analyzed dataset. */
    bool openRoiDialog();
 
